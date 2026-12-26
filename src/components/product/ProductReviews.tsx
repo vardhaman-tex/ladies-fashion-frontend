@@ -53,8 +53,8 @@ export function ProductReviews({ slug }: { slug: string }) {
                 <StarRating value={review.rating} />
                 <span className="text-sm font-medium text-foreground">{review.reviewerName}</span>
                 <span className="text-xs font-medium text-success">Verified purchase</span>
-                <time dateTime={review.createdAt} className="text-xs text-muted-foreground">
-                  {new Date(review.createdAt).toLocaleDateString("en-IN", {
+                <time dateTime={review.updatedAt ?? review.createdAt} className="text-xs text-muted-foreground">
+                  {new Date(review.updatedAt ?? review.createdAt).toLocaleDateString("en-IN", {
                     day: "numeric",
                     month: "short",
                     year: "numeric",
