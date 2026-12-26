@@ -6,6 +6,7 @@ export interface Review {
   body: string | null;
   verifiedPurchase: boolean;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface ProductReviews {
