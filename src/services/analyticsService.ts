@@ -12,12 +12,15 @@ export interface AnalyticsSummary {
     addToCarts: number;
     checkoutStarts: number;
     ordersPlaced: number;
+    /** Absent from a backend that predates it. */
+    abandonedCarts?: number;
   };
 }
 
 export interface TopProductRow {
   slug: string;
   productId: string;
+  name?: string | null;
   views: number;
   addToCarts: number;
 }

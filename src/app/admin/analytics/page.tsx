@@ -11,10 +11,13 @@ import {
   Package,
   TrendingUp,
   Download,
-  ArrowRight,
+  Percent,
   Clock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { DailyChart } from "@/components/admin/analytics/DailyChart";
+import { analyticsCsv } from "@/lib/analyticsFormat";
 import {
   getAnalyticsSummary,
   getDailyBreakdown,
@@ -59,33 +62,10 @@ function exportCSV(
   products: TopProductRow[],
   users: UserActivityRow[]
 ) {
-  const rows: string[] = [];
-
-  rows.push("=== Summary ===");
-  rows.push(`Period (days),${summary.days}`);
-  rows.push(`Total Events,${fmt(summary.totalEvents)}`);
-  rows.push(`Unique Sessions,${fmt(summary.uniqueSessions)}`);
-  rows.push(`Logged-in Users,${fmt(summary.uniqueUsers)}`);
-  rows.push(`Orders Placed,${fmt(summary.funnel.ordersPlaced)}`);
-  rows.push("");
-
-  rows.push("=== Daily Events ===");
-  rows.push("Date,Events");
-  daily.forEach((d) => rows.push(`${d.date},${d.count}`));
-  rows.push("");
-
-  rows.push("=== Top Products ===");
-  rows.push("Slug,Views,Add-to-carts");
-  products.forEach((p) => rows.push(`${p.slug},${p.views},${p.addToCarts}`));
-  rows.push("");
-
-  rows.push("=== User Activity ===");
-  rows.push("Email,First Name,Last Name,Events,Last Seen");
-  users.forEach((u) =>
-    rows.push(`${u.email},${u.firstName},${u.lastName},${u.eventCount},${u.lastSeen}`)
-  );
-
-  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+  // The byte-order mark makes Excel read non-English names as UTF-8.
+  const blob = new Blob(["\uFEFF", analyticsCsv(summary, daily, products, users)], {
+    type: "text/csv;charset=utf-8;",
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -96,27 +76,57 @@ function exportCSV(
 
 /* ── sub-components ─────────────────────────────────────────────────────── */
 
+const CARD = "rounded-xl border bg-card p-4";
+
 function StatCard({
   icon: Icon,
   label,
   value,
   sub,
-  color,
 }: {
   icon: React.ElementType;
   label: string;
   value: string | number;
-  sub?: string;
-  color: string;
+  sub: string;
 }) {
   return (
-    <div className="rounded-xl border p-4">
-      <div className={cn("mb-3 inline-flex size-9 items-center justify-center rounded-lg", color)}>
-        <Icon className="size-4" />
+    <div className={CARD}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-sm font-medium text-muted-foreground">{label}</p>
+        <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
       </div>
-      <p className="text-2xl font-bold tabular-nums">{typeof value === "number" ? fmt(value) : value}</p>
-      <p className="text-sm font-medium">{label}</p>
-      {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
+      <p className="mt-2 text-2xl font-bold tabular-nums">{typeof value === "number" ? fmt(value) : value}</p>
+      <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>
+    </div>
+  );
+}
+
+function SectionTitle({
+  icon: Icon,
+  children,
+  note,
+}: {
+  icon: React.ElementType;
+  children: React.ReactNode;
+  note?: string;
+}) {
+  return (
+    <div className="mb-4">
+      <h2 className="flex items-center gap-1.5 font-heading text-lg font-semibold">
+        <Icon className="size-4 text-primary" aria-hidden="true" /> {children}
+      </h2>
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+    </div>
+  );
+}
+
+function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+      <span className="text-destructive">Could not load this data.</span>
+      <Button variant="outline" className="h-11" onClick={onRetry}>
+        Try again
+      </Button>
     </div>
   );
 }
@@ -125,16 +135,14 @@ function FunnelBar({
   label,
   value,
   max,
-  pctLabel,
-  color,
+  note,
 }: {
   label: string;
   value: number;
   max: number;
-  pctLabel?: string;
-  color: string;
+  note?: string;
 }) {
-  const width = max > 0 ? Math.round((value / max) * 100) : 0;
+  const width = max > 0 ? (value / max) * 100 : 0;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-sm">
@@ -142,45 +150,9 @@ function FunnelBar({
         <span className="tabular-nums text-muted-foreground">{fmt(value)}</span>
       </div>
       <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-        <div className={cn("h-full rounded-full transition-all", color)} style={{ width: `${width}%` }} />
+        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${width}%` }} />
       </div>
-      {pctLabel && (
-        <p className="pl-1 text-xs text-muted-foreground">
-          <ArrowRight className="mr-0.5 inline size-3" />
-          {pctLabel}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function DailyChart({ data }: { data: DailyCountRow[] }) {
-  if (!data.length) return <p className="text-sm text-muted-foreground">No data yet.</p>;
-  const max = Math.max(...data.map((d) => d.count), 1);
-
-  return (
-    <div className="flex h-36 items-end gap-0.5 overflow-x-auto pb-6">
-      {data.map((d) => {
-        const height = Math.round((d.count / max) * 100);
-        const label = d.date.slice(5); // MM-DD
-        return (
-          <div key={d.date} className="group relative flex min-w-[18px] flex-1 flex-col items-center">
-            {/* tooltip */}
-            <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-foreground px-1.5 py-0.5 text-[10px] text-background opacity-0 transition-opacity group-hover:opacity-100">
-              {d.date}: {fmt(d.count)}
-            </div>
-            <div
-              className="w-full rounded-t bg-primary/70 transition-all group-hover:bg-primary"
-              style={{ height: `${height}%` }}
-            />
-            {data.length <= 31 && (
-              <span className="absolute -bottom-5 text-[9px] text-muted-foreground" style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}>
-                {label}
-              </span>
-            )}
-          </div>
-        );
-      })}
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
   );
 }
@@ -199,38 +171,45 @@ type DayOption = (typeof DAY_OPTIONS)[number];
 export default function AdminAnalyticsPage() {
   const [days, setDays] = useState<DayOption>(30);
 
-  const { data: summary, isLoading: loadingSummary } = useQuery<AnalyticsSummary>({
+  const summaryQuery = useQuery<AnalyticsSummary>({
     queryKey: ["admin", "analytics", "summary", days],
     queryFn: () => getAnalyticsSummary(days),
   });
-
-  const { data: daily = [], isLoading: loadingDaily } = useQuery<DailyCountRow[]>({
+  const dailyQuery = useQuery<DailyCountRow[]>({
     queryKey: ["admin", "analytics", "daily", days],
     queryFn: () => getDailyBreakdown(days),
   });
-
-  const { data: topProducts = [], isLoading: loadingProducts } = useQuery<TopProductRow[]>({
+  const productsQuery = useQuery<TopProductRow[]>({
     queryKey: ["admin", "analytics", "top-products", days],
     queryFn: () => getTopProducts(days, 10),
   });
-
-  const { data: topUsers = [], isLoading: loadingUsers } = useQuery<UserActivityRow[]>({
+  const usersQuery = useQuery<UserActivityRow[]>({
     queryKey: ["admin", "analytics", "users", days],
     queryFn: () => getTopUsers(days, 20),
   });
 
-  const funnel = summary?.funnel;
-  const funnelMax = funnel?.productViews ?? 0;
+  const summary = summaryQuery.data;
+  const daily = dailyQuery.data ?? [];
+  const topProducts = productsQuery.data ?? [];
+  const topUsers = usersQuery.data ?? [];
 
-  const conversionRate = funnel && funnel.productViews > 0
-    ? `${((funnel.ordersPlaced / funnel.productViews) * 100).toFixed(1)}%`
+  const funnel = summary?.funnel;
+  const funnelMax = funnel
+    ? Math.max(funnel.productViews, funnel.addToCarts, funnel.checkoutStarts, funnel.ordersPlaced)
+    : 0;
+
+  const conversionRate = summary && summary.uniqueSessions > 0
+    ? `${((summary.funnel.ordersPlaced / summary.uniqueSessions) * 100).toFixed(1)}%`
     : "—";
-  const cartAbandonment = funnel && funnel.addToCarts > 0
-    ? `${(100 - (funnel.ordersPlaced / funnel.addToCarts) * 100).toFixed(1)}%`
+  const abandonment = funnel && funnel.addToCarts > 0 && funnel.abandonedCarts !== undefined
+    ? `${((funnel.abandonedCarts / funnel.addToCarts) * 100).toFixed(1)}%`
     : "—";
-  const avgEventsPerSession = summary && summary.uniqueSessions > 0
+  const abandonmentNote = funnel?.addToCarts === 0
+    ? "No carts yet"
+    : "of carts ended without an order";
+  const eventsPerSession = summary && summary.uniqueSessions > 0
     ? (summary.totalEvents / summary.uniqueSessions).toFixed(1)
-    : "—";
+    : "0";
 
   const canExport = summary && daily.length > 0;
 
@@ -240,179 +219,143 @@ export default function AdminAnalyticsPage() {
       {/* header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold">Analytics</h1>
-          <p className="text-sm text-muted-foreground">User journey overview</p>
+          <h1 className="font-heading text-2xl font-bold">Analytics</h1>
+          <p className="text-sm text-muted-foreground">What shoppers did on the store</p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex gap-1 rounded-lg border p-1 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Date range" className="flex gap-1 rounded-lg border bg-card p-1 text-sm">
             {DAY_OPTIONS.map((d) => (
               <button
                 key={d}
+                type="button"
                 onClick={() => setDays(d)}
+                aria-pressed={days === d}
                 className={cn(
-                  "rounded-md px-3 py-1 font-medium",
+                  "min-h-11 min-w-11 rounded-md px-3 font-medium",
                   days === d
                     ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
                 {d}d
               </button>
             ))}
           </div>
-          <button
+          <Button
+            variant="outline"
+            className="h-[3.25rem]"
             disabled={!canExport}
-            onClick={() => canExport && exportCSV(summary!, daily, topProducts, topUsers)}
-            className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+            onClick={() => canExport && exportCSV(summary, daily, topProducts, topUsers)}
           >
-            <Download className="size-3.5" />
+            <Download className="size-4" />
             Export CSV
-          </button>
+          </Button>
         </div>
       </div>
 
-      {/* stat cards — row 1: core metrics */}
-      {loadingSummary ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-28" />)}
+      {/* headline numbers */}
+      {summaryQuery.isLoading ? (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-28" />)}
         </div>
       ) : summary ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          <StatCard icon={Users} label="Visitor sessions" value={summary.uniqueSessions} sub="one per browser" />
           <StatCard
             icon={MousePointerClick}
-            label="Total events"
+            label="Events"
             value={summary.totalEvents}
-            color="bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
+            sub={`${eventsPerSession} per session`}
           />
-          <StatCard
-            icon={Users}
-            label="Unique sessions"
-            value={summary.uniqueSessions}
-            sub={`avg ${avgEventsPerSession} events/session`}
-            color="bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400"
-          />
-          <StatCard
-            icon={BarChart2}
-            label="Logged-in users"
-            value={summary.uniqueUsers}
-            color="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400"
-          />
+          <StatCard icon={BarChart2} label="Logged-in users" value={summary.uniqueUsers} sub="signed in during the period" />
           <StatCard
             icon={ShoppingCart}
-            label="Orders placed"
-            value={funnel?.ordersPlaced ?? 0}
-            sub={`${conversionRate} overall conversion`}
-            color="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+            label="Sessions with an order"
+            value={summary.funnel.ordersPlaced}
+            sub="counted from the checkout page"
           />
+          <StatCard icon={Percent} label="Conversion rate" value={conversionRate} sub="of sessions placed an order" />
+          <StatCard icon={ShoppingCart} label="Cart abandonment" value={abandonment} sub={abandonmentNote} />
         </div>
-      ) : null}
-
-      {/* stat cards — row 2: derived metrics */}
-      {summary && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <div className="rounded-xl border p-4">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Conversion rate</p>
-            <p className="mt-1 text-3xl font-bold tabular-nums text-green-600 dark:text-green-400">{conversionRate}</p>
-            <p className="text-xs text-muted-foreground">product views → orders</p>
-          </div>
-          <div className="rounded-xl border p-4">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Cart abandonment</p>
-            <p className="mt-1 text-3xl font-bold tabular-nums text-orange-600 dark:text-orange-400">{cartAbandonment}</p>
-            <p className="text-xs text-muted-foreground">added to cart, didn't buy</p>
-          </div>
-          <div className="rounded-xl border p-4 col-span-2 md:col-span-1">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Avg events / session</p>
-            <p className="mt-1 text-3xl font-bold tabular-nums">{avgEventsPerSession}</p>
-            <p className="text-xs text-muted-foreground">engagement depth</p>
-          </div>
-        </div>
+      ) : (
+        <div className={CARD}><LoadError onRetry={() => summaryQuery.refetch()} /></div>
       )}
 
       {/* daily events chart */}
-      <div className="rounded-xl border p-4">
-        <h2 className="mb-4 flex items-center gap-1.5 font-semibold">
-          <BarChart2 className="size-4 text-primary" /> Daily events
-        </h2>
-        {loadingDaily ? (
-          <div className="flex h-36 items-end gap-0.5">
-            {[...Array(20)].map((_, i) => (
-              <Skeleton key={i} className="flex-1" style={{ height: `${30 + Math.random() * 70}%` } as React.CSSProperties} />
-            ))}
-          </div>
+      <div className={CARD}>
+        <SectionTitle icon={BarChart2}>Daily events</SectionTitle>
+        {dailyQuery.isLoading ? (
+          <Skeleton className="h-52" />
+        ) : dailyQuery.isError ? (
+          <LoadError onRetry={() => dailyQuery.refetch()} />
         ) : (
-          <DailyChart data={daily} />
+          <DailyChart key={days} data={daily} />
         )}
       </div>
 
       {/* funnel + top products */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-
-        {/* funnel */}
-        <div className="rounded-xl border p-4">
-          <h2 className="mb-4 flex items-center gap-1.5 font-semibold">
-            <TrendingUp className="size-4 text-primary" /> Purchase funnel
-          </h2>
-          {loadingSummary || !funnel ? (
+        <div className={CARD}>
+          <SectionTitle icon={TrendingUp} note="Sessions that reached each step">Purchase funnel</SectionTitle>
+          {summaryQuery.isLoading ? (
             <div className="space-y-3">
               {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-8" />)}
             </div>
+          ) : !funnel ? (
+            <LoadError onRetry={() => summaryQuery.refetch()} />
           ) : (
             <div className="space-y-3">
-              <FunnelBar label="Product views" value={funnel.productViews} max={funnelMax} color="bg-blue-500" />
+              <FunnelBar label="Viewed a product" value={funnel.productViews} max={funnelMax} />
               <FunnelBar
-                label="Add to cart"
+                label="Added to cart"
                 value={funnel.addToCarts}
                 max={funnelMax}
-                pctLabel={`${pct(funnel.addToCarts, funnel.productViews)} of product viewers`}
-                color="bg-indigo-500"
+                note={`${pct(funnel.addToCarts, funnel.productViews)} of those who viewed`}
               />
               <FunnelBar
-                label="Checkout started"
+                label="Started checkout"
                 value={funnel.checkoutStarts}
                 max={funnelMax}
-                pctLabel={`${pct(funnel.checkoutStarts, funnel.addToCarts)} of cart adds`}
-                color="bg-violet-500"
+                note={`${pct(funnel.checkoutStarts, funnel.addToCarts)} of those who added`}
               />
               <FunnelBar
-                label="Order placed"
+                label="Placed an order"
                 value={funnel.ordersPlaced}
                 max={funnelMax}
-                pctLabel={`${pct(funnel.ordersPlaced, funnel.checkoutStarts)} of checkouts`}
-                color="bg-green-500"
+                note={`${pct(funnel.ordersPlaced, funnel.checkoutStarts)} of those who started checkout`}
               />
             </div>
           )}
         </div>
 
-        {/* top products */}
-        <div className="rounded-xl border p-4">
-          <h2 className="mb-4 flex items-center gap-1.5 font-semibold">
-            <Package className="size-4 text-primary" /> Top products
-          </h2>
-          {loadingProducts ? (
+        <div className={CARD}>
+          <SectionTitle icon={Package}>Top products</SectionTitle>
+          {productsQuery.isLoading ? (
             <div className="space-y-2">
               {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-10" />)}
             </div>
+          ) : productsQuery.isError ? (
+            <LoadError onRetry={() => productsQuery.refetch()} />
           ) : topProducts.length === 0 ? (
             <p className="text-sm text-muted-foreground">No product views yet.</p>
           ) : (
             <div className="divide-y text-sm">
-              <div className="grid grid-cols-[1fr_auto_auto] gap-2 pb-1.5 text-xs font-medium text-muted-foreground">
+              <div className="grid grid-cols-[1fr_3rem_3rem] gap-2 pb-1.5 text-xs font-medium text-muted-foreground">
                 <span>Product</span>
                 <span className="text-right">Views</span>
-                <span className="text-right">Cart</span>
+                <span className="text-right">Carts</span>
               </div>
               {topProducts.map((p) => (
-                <div key={p.slug} className="grid grid-cols-[1fr_auto_auto] gap-2 py-2">
+                <div key={p.slug} className="grid grid-cols-[1fr_3rem_3rem] items-center gap-2">
                   <Link
                     href={`/products/${p.slug}`}
                     target="_blank"
-                    className="truncate font-medium text-primary hover:underline"
+                    className="flex min-h-11 min-w-0 items-center font-medium text-primary hover:underline"
                   >
-                    {p.slug}
+                    <span className="truncate">{p.name || p.slug}</span>
                   </Link>
-                  <span className="tabular-nums text-right">{fmt(p.views)}</span>
-                  <span className="tabular-nums text-right text-muted-foreground">{fmt(p.addToCarts)}</span>
+                  <span className="text-right tabular-nums">{fmt(p.views)}</span>
+                  <span className="text-right tabular-nums text-muted-foreground">{fmt(p.addToCarts)}</span>
                 </div>
               ))}
             </div>
@@ -421,15 +364,14 @@ export default function AdminAnalyticsPage() {
       </div>
 
       {/* user activity */}
-      <div className="rounded-xl border p-4">
-        <h2 className="mb-4 flex items-center gap-1.5 font-semibold">
-          <Clock className="size-4 text-primary" /> User activity
-          <span className="ml-auto text-xs font-normal text-muted-foreground">logged-in users only</span>
-        </h2>
-        {loadingUsers ? (
+      <div className={CARD}>
+        <SectionTitle icon={Clock} note="Logged-in users only">User activity</SectionTitle>
+        {usersQuery.isLoading ? (
           <div className="space-y-2">
             {[...Array(5)].map((_, i) => <Skeleton key={i} className="h-10" />)}
           </div>
+        ) : usersQuery.isError ? (
+          <LoadError onRetry={() => usersQuery.refetch()} />
         ) : topUsers.length === 0 ? (
           <p className="text-sm text-muted-foreground">No logged-in user activity in this period.</p>
         ) : (
