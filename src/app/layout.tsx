@@ -9,6 +9,7 @@ import { CartProvider } from "@/providers/CartProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { MetaPixel } from "@/components/analytics/MetaPixel";
+import { PageViewTracker } from "@/components/analytics/PageViewTracker";
 import { getSiteSettingsServer } from "@/lib/server-api";
 import {
   DEFAULT_OG_IMAGE,
@@ -168,6 +169,7 @@ export default async function RootLayout({
           <AuthProvider>
             <CartProvider>
               {children}
+              <PageViewTracker />
               <Toaster />
             </CartProvider>
           </AuthProvider>
