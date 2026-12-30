@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export function proxy(request: NextRequest) {
+  // API calls are rewritten to the backend. The secret tells it the request
+  // came through here, so the visitor address in X-Forwarded-For is genuine.
+  // set() replaces anything the browser sent under the same name.
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    const headers = new Headers(request.headers);
+    const secret = process.env.TRUSTED_PROXY_SECRET;
+    if (secret) headers.set("x-proxy-secret", secret);
+    return NextResponse.next({ request: { headers } });
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV === "development";
   const razorpay = "https://*.razorpay.com";
@@ -68,6 +78,14 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    // Only the endpoints the backend identifies by IP (see its RateLimitFilter).
+    // Keeping this narrow leaves uploads and catalogue reads untouched.
+    "/api/v1/auth/:path*",
+    "/api/v1/payments/:path*",
+    "/api/v1/orders/track",
+    "/api/v1/abandoned-carts",
+    "/api/v1/reviews",
+    "/api/v1/reviews/eligible",
     {
       // Run on all page requests; skip static assets, images, and favicon
       // so CSP headers don't interfere with Turbopack's asset pipeline.
