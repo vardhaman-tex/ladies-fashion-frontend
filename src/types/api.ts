@@ -30,4 +30,6 @@ export interface ApiError {
   timestamp: string;
   path: string;
   errors?: string[];
+  /** The server's stable identifier for a refusal the client acts on. */
+  code?: string | null;
 }

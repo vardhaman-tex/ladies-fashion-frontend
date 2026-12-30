@@ -32,6 +32,8 @@ export interface AuthResponse {
 export interface LoginRequest {
   identifier: string;
   password: string;
+  /** Admins with two-step sign-in: the app's code, or a recovery code. */
+  twoFactorCode?: string;
 }
 
 /**
