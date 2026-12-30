@@ -15,6 +15,7 @@ import {
   Image,
   FileText,
   Settings,
+  ShieldCheck,
   LogOut,
   ChevronRight,
   X,
@@ -38,6 +39,7 @@ const NAV = [
   { href: "/admin/users",       label: "Users",      icon: Users },
   { href: "/admin/policies",    label: "Policies",   icon: FileText },
   { href: "/admin/settings",    label: "Settings",   icon: Settings },
+  { href: "/admin/security",    label: "Security",   icon: ShieldCheck },
 ];
 
 interface AdminSidebarProps {

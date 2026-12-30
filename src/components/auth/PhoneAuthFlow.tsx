@@ -96,10 +96,13 @@ export function PhoneAuthFlow({
   const [showPassword, setShowPassword] = useState(false);
   const [names, setNames] = useState({ firstName: "", lastName: "" });
   const [emailError, setEmailError] = useState<string | null>(null);
+  // Null until the server asks for one, which it only does for admins.
+  const [twoFactorCode, setTwoFactorCode] = useState<string | null>(null);
 
   function openEmailStep(next: "password" | "email-signup") {
     setEmailError(null);
     setPassword("");
+    setTwoFactorCode(null);
     setStep(next);
   }
 
@@ -217,11 +220,22 @@ export function PhoneAuthFlow({
     setEmailError(null);
     setBusy(true);
     try {
-      const authenticated = await login(form.data);
+      const authenticated = await login({
+        ...form.data,
+        twoFactorCode: twoFactorCode?.trim() || undefined,
+      });
       await adoptSession(authenticated);
       toast.success("Welcome back!");
       router.push(redirectTo);
     } catch (error) {
+      if (
+        twoFactorCode === null &&
+        isAxiosError<ApiError>(error) &&
+        error.response?.data?.code === "TWO_FACTOR_REQUIRED"
+      ) {
+        setTwoFactorCode("");
+        return;
+      }
       setEmailError(errorMessage(error, "Unable to log in. Please try again."));
     } finally {
       setBusy(false);
@@ -520,6 +534,22 @@ export function PhoneAuthFlow({
                 </p>
               )}
             </div>
+            {step === "password" && twoFactorCode !== null && (
+              <div className="space-y-1.5">
+                <Label htmlFor="auth-two-factor">Authenticator code</Label>
+                <Input
+                  id="auth-two-factor"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  value={twoFactorCode}
+                  disabled={busy}
+                  onChange={(event) => setTwoFactorCode(event.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Open your authenticator app. Lost your phone? Enter a recovery code.
+                </p>
+              </div>
+            )}
             {emailError && (
               <p role="alert" className="text-sm font-medium text-destructive">
                 {emailError}
