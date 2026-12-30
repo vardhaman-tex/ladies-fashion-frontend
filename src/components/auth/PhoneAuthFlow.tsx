@@ -22,15 +22,17 @@ import {
   completeSignup,
   getMe,
   login,
+  register,
   requestOtp,
   verifyOtp,
 } from "@/services/authService";
 import { useAuthStore } from "@/stores/authStore";
 import { isIndianMobile, normalisePhone } from "@/lib/phone";
+import { loginSchema, registerSchema } from "@/lib/validations/auth";
 import type { ApiError } from "@/types/api";
 import type { AuthResponse, OtpRequestedResponse } from "@/types/auth";
 
-type Step = "phone" | "code" | "profile" | "password";
+type Step = "phone" | "code" | "profile" | "password" | "email-signup";
 
 function errorMessage(error: unknown, fallback: string): string {
   return isAxiosError<ApiError>(error)
@@ -49,7 +51,9 @@ function channelLine(channel: OtpRequestedResponse["channel"], masked: string): 
 }
 
 /**
- * Sign in and sign up, both by one-time code.
+ * Sign in and sign up: a phone number with a one-time code, or an email with
+ * a password. The two never mix, so a number is only ever claimed by someone
+ * holding the phone.
  *
  * One flow serves both because until the code is verified there is no way to
  * know which one this is — and deliberately so: announcing at the phone step
@@ -57,9 +61,8 @@ function channelLine(channel: OtpRequestedResponse["channel"], masked: string): 
  * running. A known number lands straight in the shop; an unknown one is asked
  * for a name, and only then.
  *
- * The password step is still here, unadvertised until asked for, because
- * accounts that predate this have a password and may no longer have the phone
- * number attached to them.
+ * The code comes first because it is the quicker of the two; email is one tap
+ * away.
  */
 export function PhoneAuthFlow({
   title,
@@ -91,6 +94,14 @@ export function PhoneAuthFlow({
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [names, setNames] = useState({ firstName: "", lastName: "" });
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  function openEmailStep(next: "password" | "email-signup") {
+    setEmailError(null);
+    setPassword("");
+    setStep(next);
+  }
 
   // One tick at a time. A timeout rather than an interval so nothing keeps
   // firing after the countdown reaches zero.
@@ -198,14 +209,45 @@ export function PhoneAuthFlow({
   }
 
   async function submitPassword() {
+    const form = loginSchema.safeParse({ identifier: identifier.trim(), password });
+    if (!form.success) {
+      setEmailError(form.error.issues[0].message);
+      return;
+    }
+    setEmailError(null);
     setBusy(true);
     try {
-      const authenticated = await login({ identifier: identifier.trim(), password });
+      const authenticated = await login(form.data);
       await adoptSession(authenticated);
       toast.success("Welcome back!");
       router.push(redirectTo);
     } catch (error) {
-      toast.error(errorMessage(error, "Unable to log in. Please try again."));
+      setEmailError(errorMessage(error, "Unable to log in. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitEmailSignup() {
+    const form = registerSchema.safeParse({
+      email: identifier.trim(),
+      password,
+      firstName: names.firstName.trim(),
+      lastName: names.lastName.trim(),
+    });
+    if (!form.success) {
+      setEmailError(form.error.issues[0].message);
+      return;
+    }
+    setEmailError(null);
+    setBusy(true);
+    try {
+      const created = await register(form.data);
+      await adoptSession(created);
+      toast.success("Account created.");
+      router.push(redirectTo);
+    } catch (error) {
+      setEmailError(errorMessage(error, "Could not create your account. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -219,8 +261,10 @@ export function PhoneAuthFlow({
           {step === "profile"
             ? "Your number is verified. What should we call you?"
             : step === "password"
-              ? "Sign in with the password on your existing account."
-              : description}
+              ? "Sign in with your email and password."
+              : step === "email-signup"
+                ? "Create an account with your email and a password."
+                : description}
         </CardDescription>
       </CardHeader>
 
@@ -401,21 +445,47 @@ export function PhoneAuthFlow({
           </form>
         )}
 
-        {step === "password" && (
+        {(step === "password" || step === "email-signup") && (
           <form
             className="space-y-4"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              void submitPassword();
+              void (step === "password" ? submitPassword() : submitEmailSignup());
             }}
           >
+            {step === "email-signup" && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="signup-first">First name</Label>
+                  <Input
+                    id="signup-first"
+                    autoComplete="given-name"
+                    value={names.firstName}
+                    disabled={busy}
+                    onChange={(event) => setNames({ ...names, firstName: event.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="signup-last">Last name</Label>
+                  <Input
+                    id="signup-last"
+                    autoComplete="family-name"
+                    value={names.lastName}
+                    disabled={busy}
+                    onChange={(event) => setNames({ ...names, lastName: event.target.value })}
+                  />
+                </div>
+              </div>
+            )}
             <div className="space-y-1.5">
-              <Label htmlFor="auth-identifier">Phone or email</Label>
+              <Label htmlFor="auth-identifier">Email</Label>
               <Input
                 id="auth-identifier"
-                autoComplete="username"
-                autoFocus
-                placeholder="9876543210 or you@example.com"
+                type="email"
+                inputMode="email"
+                autoComplete={step === "password" ? "username" : "email"}
+                placeholder="you@example.com"
                 value={identifier}
                 disabled={busy}
                 onChange={(event) => setIdentifier(event.target.value)}
@@ -427,7 +497,7 @@ export function PhoneAuthFlow({
                 <Input
                   id="auth-password"
                   type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
+                  autoComplete={step === "password" ? "current-password" : "new-password"}
                   placeholder="••••••••"
                   className="pr-10"
                   value={password}
@@ -444,38 +514,57 @@ export function PhoneAuthFlow({
                   {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
+              {step === "email-signup" && (
+                <p className="text-xs text-muted-foreground">
+                  At least 8 characters, with a capital letter, a number and one of ! @ # $ % ^ &amp; *
+                </p>
+              )}
             </div>
+            {emailError && (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {emailError}
+              </p>
+            )}
             <Button type="submit" className="w-full gap-2" disabled={busy}>
               {busy && <Loader2 className="size-4 animate-spin" />}
-              {busy ? "Signing in…" : "Sign in"}
+              {step === "password"
+                ? busy ? "Signing in…" : "Sign in"
+                : busy ? "Creating account…" : "Create account"}
             </Button>
+            <p className="text-center text-sm text-muted-foreground">
+              {step === "password" ? "New here? " : "Already have an account? "}
+              <button
+                type="button"
+                onClick={() => openEmailStep(step === "password" ? "email-signup" : "password")}
+                className="font-medium text-primary underline underline-offset-2"
+              >
+                {step === "password" ? "Create an account" : "Sign in"}
+              </button>
+            </p>
             <button
               type="button"
               onClick={() => setStep("phone")}
               className="flex w-full items-center justify-center gap-1 text-sm font-medium text-primary"
             >
-              <ArrowLeft className="size-3.5" /> Back to sign in with a code
+              <ArrowLeft className="size-3.5" /> Use my mobile number instead
             </button>
           </form>
         )}
 
-        {/* Offered rather than advertised: an account created before this
-            existed still has a password, and its owner may no longer have the
-            number attached to it. */}
         {step === "phone" && (
           <p className="text-center text-sm text-muted-foreground">
-            Have an older account?{" "}
+            Prefer email?{" "}
             <button
               type="button"
-              onClick={() => setStep("password")}
+              onClick={() => openEmailStep("password")}
               className="font-medium text-primary underline underline-offset-2"
             >
-              Sign in with a password
+              Use email and password
             </button>
           </p>
         )}
 
-        {step === "phone" && (
+        {(step === "phone" || step === "email-signup") && (
           <p className="text-center text-xs text-muted-foreground">
             By continuing you agree to our{" "}
             <Link href="/policies/terms-conditions" className="underline underline-offset-2">

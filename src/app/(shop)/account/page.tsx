@@ -15,7 +15,7 @@ export default function AccountPage() {
   const { user, setUser, clearUser } = useAuthStore();
 
   const [editOpen, setEditOpen] = useState(false);
-  const [profileForm, setProfileForm] = useState({ firstName: "", lastName: "", mobile: "" });
+  const [profileForm, setProfileForm] = useState({ firstName: "", lastName: "" });
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [pwOpen, setPwOpen] = useState(false);
@@ -28,7 +28,6 @@ export default function AccountPage() {
       setProfileForm({
         firstName: user.firstName,
         lastName: user.lastName,
-        mobile: user.mobile ?? "",
       });
     }
   }, [user]);
@@ -37,10 +36,10 @@ export default function AccountPage() {
 
   const initials = `${user.firstName[0] ?? ""}${user.lastName[0] ?? ""}`.toUpperCase();
 
-  const handleLogout = async () => {
+  const handleLogout = async (next = "/") => {
     try { await logout(); } catch { /* ignore */ }
     clearUser();
-    router.push("/");
+    router.push(next);
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -50,7 +49,6 @@ export default function AccountPage() {
       const updated = await updateProfile({
         firstName: profileForm.firstName,
         lastName: profileForm.lastName,
-        mobile: profileForm.mobile || undefined,
       });
       setUser(updated);
       setEditOpen(false);
@@ -73,7 +71,9 @@ export default function AccountPage() {
       await changePassword({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword });
       setPwOpen(false);
       setPwForm({ currentPassword: "", newPassword: "", confirm: "" });
-      toast.success("Password changed");
+      toast.success("Password changed. Please sign in again.");
+      // The server ended every session, this one included.
+      await handleLogout("/login?redirect=/account");
     } catch {
       toast.error("Failed to change password — check your current password");
     } finally {
@@ -137,16 +137,6 @@ export default function AccountPage() {
                   required maxLength={100}
                 />
               </div>
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-muted-foreground">Mobile</label>
-              <input
-                className="rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
-                value={profileForm.mobile}
-                onChange={(e) => setProfileForm((p) => ({ ...p, mobile: e.target.value }))}
-                placeholder="Optional"
-                maxLength={15}
-              />
             </div>
             <div className="flex gap-2">
               <Button type="button" variant="outline" className="flex-1" onClick={() => setEditOpen(false)} disabled={savingProfile}>
@@ -239,7 +229,7 @@ export default function AccountPage() {
         <Button
           variant="outline"
           className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
-          onClick={handleLogout}
+          onClick={() => void handleLogout()}
         >
           <LogOut className="size-4 mr-2" />
           Log Out

@@ -7,7 +7,6 @@ const BASE = "/api/v1/users";
 export interface UpdateProfilePayload {
   firstName: string;
   lastName: string;
-  mobile?: string;
   profileImageUrl?: string;
 }
 
