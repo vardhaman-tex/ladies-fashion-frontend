@@ -27,7 +27,7 @@ export interface AuthResponse {
 
 /**
  * Request payload for authenticating an existing user.
- * identifier = email address OR mobile number — backend resolves which one.
+ * identifier = email address. Phone numbers sign in with a one-time code.
  */
 export interface LoginRequest {
   identifier: string;
@@ -75,13 +75,12 @@ export interface CompleteSignupRequest {
 }
 
 /**
- * Request payload for registering a new user account.
- * mobile is the primary identity; email is optional.
+ * Request payload for registering with an email and password.
+ * Phone numbers register through the one-time-code flow instead.
  */
 export interface RegisterRequest {
-  mobile: string;
+  email: string;
   password: string;
   firstName: string;
   lastName: string;
-  email?: string;
 }
